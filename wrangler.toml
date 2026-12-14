@@ -67,8 +67,6 @@ enabled = true
   head_sampling_rate = 1
   persist = true
 
-  [observability.issues]
-  enabled = true
 
 # ---------------------------------------------------------------------
 #  Plain variables (NOT secrets). Secrets (GitHub Secrets -> deploy.yml):
