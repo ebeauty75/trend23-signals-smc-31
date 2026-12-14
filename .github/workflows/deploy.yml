@@ -1,0 +1,66 @@
+name: Deploy trend23-signals-smc-31
+on:
+  push:
+    branches: [main]
+    # the GitHub remote switch (ea_config.json) and notes must not trigger a Worker deploy
+    paths-ignore:
+      - 'ea_config.json'
+      - 'version.txt'
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-trend23-signals-smc-31
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Smoke test (offline)
+        run: npm test
+      - name: Deploy to Cloudflare
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: deploy
+      # Secrets are pushed only when they exist in GitHub (optional ones may be empty -> skipped, deploy never fails on them)
+      - name: Build secrets file (non-empty only)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+          EA_TOKEN: ${{ secrets.EA_TOKEN }}
+          DIAG_KEY: ${{ secrets.DIAG_KEY }}
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          GOLD_API_KEY: ${{ secrets.GOLD_API_KEY }}
+        run: |
+          : > secrets.json
+          jq -n '[
+            "TELEGRAM_BOT_TOKEN","TELEGRAM_CHAT_ID","WEBHOOK_SECRET","EA_TOKEN","DIAG_KEY","TWELVEDATA_API_KEY","MASSIVE_API_KEY","FINNHUB_API_KEY","GOLD_API_KEY"
+          ] | map({key: ., value: (env[.] // "")}) | map(select(.value != "")) | from_entries' > secrets.json
+          for k in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID WEBHOOK_SECRET; do
+            jq -e --arg k "$k" 'has($k)' secrets.json > /dev/null || echo "::warning::GitHub Secret $k is empty - the bot will report it at /health"
+          done
+          echo "secrets to set: $(jq -r 'keys | join(", ")' secrets.json)"
+      - name: Set Worker secrets
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4"
+          command: secret bulk secrets.json
+      - name: Remove secrets file
+        if: always()
+        run: rm -f secrets.json

@@ -1,0 +1,4 @@
+{
+  "trading": true,
+  "note": "GitHub remote switch for the EA (InpGithubUrl). Set trading to false and push to pause NEW entries; open trades are still managed. Used only when InpWorkerUrl is empty."
+}

@@ -1,0 +1,117 @@
+# =====================================================================
+#  Files Name : SMC-31   ->   trend23-signals-smc-31  (Cloudflare Worker + GitHub repo)
+#  trend23-signals-smc-31  -  XAUUSDc / BTCUSDc PRICE-ACTION signals bot (Cloudflare Worker)
+#  Strategy : price action only (HH+HL / LH+LL structure, BOS, CHoCH, breakouts) - NO indicators
+#  Data     : Twelve Data / Massive / OKX / Kraken / biquote.io / Finnhub candles + gold-api.com spot; MT5 (Exness) EA push optional
+#  Telegram : Trend23_Signals
+#  Deploy   : npx wrangler deploy      (or the GitHub Action)
+#  EA setup : InpIngestUrl = https://trend23-signals-smc-31.<subdomain>.workers.dev/ingest?t=<EA_TOKEN>
+#             InpWorkerUrl = https://trend23-signals-smc-31.<subdomain>.workers.dev/
+# =====================================================================
+name = "trend23-signals-smc-31"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+workers_dev = true
+preview_urls = true
+
+# ---------------------------------------------------------------------
+#  Cron Triggers (UTC), interval = 5 min, timeframe = M5
+#  1) xauusdc : every 5 min, Monday-Friday only (gold market is closed on weekends)
+#  2) btcusdc : every 5 min, all 7 days (also runs the EA-feed watchdog)
+#  The signal itself fires the moment the EA pushes a closed M5 candle (/ingest);
+#  the cron run is the fallback + the hourly report + the watchdog.
+# ---------------------------------------------------------------------
+[triggers]
+crons = [
+  "*/5 * * * mon-fri",   # xauusdc
+  "*/5 * * * *"          # btcusdc
+]
+
+# ---------------------------------------------------------------------
+#  KV namespace (de-duplication of signals, MT5/Exness candles cache)
+# ---------------------------------------------------------------------
+[[kv_namespaces]]
+binding = "Trend23_Signals_KV"
+id = "af7b9cef37b443ff872c554b0e9c3720"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+  [observability.logs]
+  enabled = true
+  head_sampling_rate = 1
+  persist = true
+  invocation_logs = true
+
+  [observability.traces]
+  enabled = true
+  head_sampling_rate = 1
+  persist = true
+
+  # SMC-31: Workers Issues (error monitoring: uncaught exceptions, failed invocations, 5xx, console.error). Needs Wrangler >= 4.134.0
+  [observability.issues]
+  enabled = true
+
+[previews.observability]
+enabled = true
+
+  [previews.observability.logs]
+  enabled = true
+  invocation_logs = true
+  persist = true
+
+  [previews.observability.traces]
+  enabled = true
+  head_sampling_rate = 1
+  persist = true
+
+  [observability.issues]
+  enabled = true
+
+# ---------------------------------------------------------------------
+#  Plain variables (NOT secrets). Secrets (GitHub Secrets -> deploy.yml):
+#  TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, WEBHOOK_SECRET, EA_TOKEN (optional now), DIAG_KEY (optional)
+#  TWELVEDATA_API_KEY, MASSIVE_API_KEY, FINNHUB_API_KEY, GOLD_API_KEY (all optional - providers without a key are skipped)
+# ---------------------------------------------------------------------
+[vars]
+BOT_NAME          = "trend23-signals-smc-31"
+BOT_VERSION       = "1.2"
+BUILD_ID          = "u1213a"          # unique SMC-31 build
+TELEGRAM_BOT_NAME = "Trend23_Signals"
+
+TIMEFRAME      = "5min"          # signal timeframe (M5)
+TG_MAX_PER_DAY  = "10"   # v1.3: HARD cap on automatic Telegram messages per Bangladesh day (replies to your own commands are not counted)
+TG_INFO_PER_DAY = "2"    # v1.3: ...of which at most this many may be non-signal messages (hourly report, condition change); the rest is kept for real signals
+SIG_PER_SESSION = "3"    # v1.3: max REAL signals per session per symbol (SESS_STARTS, UTC hours, default 0,7,12,17)
+TREND_MIN_PIPS = "20"    # v1.4: a signal needs a trend (last M5 swing leg) of at least this many pips
+TREND_MAX_PIPS = "500"   # v1.4: ...and at most this many (1 pip: XAU 0.10, BTC 1.00; override PIP_XAU / PIP_BTC)
+INTERVAL       = "5min"          # scan interval (cron)
+XAU_SYMBOL     = "xauusdc"       # Exness cent symbol
+BTC_SYMBOL     = "btcusdc"
+XAU_LOT_SIZE   = "0.5"
+BTC_LOT_SIZE   = "1"
+
+# biquote.io (no key): live quotes https://biquote.io/api/DXY | /XAUUSD | /BTCUSD are used by src/feeds.js (candles + spot cross-check)
+CALENDAR_URL   = "https://biquote.io/api/calendar?importance=high&countries=US,EU,GB,TR"   # Telegram /news
+CRON_XAU       = "*/5 * * * mon-fri"
+CRON_BTC       = "*/5 * * * *"
+
+# Signal the moment the EA pushes a closed M5 candle (cron = fallback only). Every NEW structure event is sent (no cool-down).
+SIGNAL_ON_INGEST = "true"
+# Full analysis report (all 7 items) every N minutes even without a new event. 0 = only on events / commands.
+REPORT_EVERY_MIN = "60"
+# Manual kill switch: "false" -> /ea_config.json answers {"trading":false} (EA needs InpWorkerKillSwitch=true). Nothing else ever blocks entries.
+TRADING_ENABLED = "true"
+# ---- DATA SOURCES (src/feeds.js). Order = priority; a failing / key-less provider is skipped automatically.
+#   mt5 = Exness EA push (optional) | twelvedata | massive | okx | kraken | biquote | finnhub   (gold-api.com = live spot cross-check)
+#   API keys are GitHub Secrets: TWELVEDATA_API_KEY, MASSIVE_API_KEY, FINNHUB_API_KEY (okx, kraken, biquote.io, gold-api.com need no key)
+#   Per symbol override: FEED_ORDER_XAU / FEED_ORDER_BTC / FEED_ORDER_DXY
+FEED_ORDER      = "mt5,twelvedata,massive,okx,kraken,biquote,finnhub"
+# Telegram message when the market condition (Range-bound / Sideways / Choppy / Bullish / Bearish) or the long-term trend changes
+COND_ALERTS     = "true"
+# Telegram alert when EVERY data source fails for a symbol (and again when it recovers)
+FEED_WATCH      = "true"
+# Telegram alert when the MT5 feed (/ingest) is older than N minutes ("off" = disabled). XAU only while gold is open.
+EA_WATCH_MIN    = "off"

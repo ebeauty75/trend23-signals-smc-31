@@ -1,0 +1,15 @@
+{
+  "name": "trend23-signals-smc-31",
+  "version": "1.5.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/smoke.mjs && node test/feeds.mjs && node test/limits.mjs",
+    "dev": "wrangler dev --test-scheduled",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^4.134.0"
+  }
+}
